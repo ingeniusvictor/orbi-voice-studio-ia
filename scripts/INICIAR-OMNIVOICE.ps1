@@ -27,7 +27,7 @@ if ($LASTEXITCODE -ne 0) {
 if ($LASTEXITCODE -ne 0) {
     Run-Native -Exe $python -Arguments @('-m','pip','install','fastapi','uvicorn','python-multipart')
 }
-Run-Native -Exe $python -Arguments @('-m','unittest','discover','-s','tests','-p','test_omnivoice_lab.py','-v')
+Run-Native -Exe $python -Arguments @('-m','unittest','discover','-s','tests','-p','test_omnivoice_*.py','-v')
 Run-Native -Exe $python -Arguments @('omnivoice_lab.py','--models',$models,'--check')
 if ($Device -eq 'cuda') {
     Run-Native -Exe $python -Arguments @('-c','import onnxruntime as o; print(o.get_available_providers()); assert "CUDAExecutionProvider" in o.get_available_providers(), "CUDA no disponible"')
