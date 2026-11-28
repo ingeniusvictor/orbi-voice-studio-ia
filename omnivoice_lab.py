@@ -88,6 +88,36 @@ def frames_for(text,ref_text,ref_frames,speed):
     raw=max(1,int(n/speed))
     return max(20,min(200,raw)),raw
 
+def normalize_higgs_codes(codes):
+    # Android reads the flat buffer in codebook-major order; actual HP graph
+    # returns [8,1,T], not [1,8,T]. Both layouts have identical ordering.
+    codes=np.asarray(codes)
+    if codes.ndim!=3 or codes.shape[:2] not in ((NCB,1),(1,NCB)) or codes.shape[2]<1:
+        raise RuntimeError("Shape Higgs inesperado: "+str(codes.shape))
+    if not np.issubdtype(codes.dtype,np.integer) or np.any(codes<0) or np.any(codes>=MASK):
+        raise RuntimeError("Codigos Higgs fuera del vocabulario esperado")
+    return np.ascontiguousarray(codes.reshape(NCB,-1),dtype=np.int64)
+
+def split_target(text,ref_text,ref_frames,speed):
+    # Split only when the duration estimator exceeds the 8-second window.
+    # Prefer sentence or clause boundaries, otherwise split on whitespace.
+    words=text.split()
+    if not words: raise ValueError("Texto objetivo vacio")
+    chunks=[]
+    while words:
+        n=0
+        for i in range(1,len(words)+1):
+            if frames_for(" ".join(words[:i]),ref_text,ref_frames,speed)[1]>200: break
+            n=i
+        if n==0: raise ValueError("Una palabra excede la ventana de generacion")
+        if n<len(words):
+            for i in range(n,max(0,n//2),-1):
+                if words[i-1].endswith((".",",",";",":","?","!")):
+                    n=i; break
+        chunks.append(" ".join(words[:n]))
+        words=words[n:]
+    return chunks
+
 def schedule(total,steps):
     t=np.linspace(0,1,steps+1,dtype=np.float32)
     t=.1*t/(1-.9*t)
@@ -150,9 +180,8 @@ class Engine:
         t=min(a.shape[-1],s.shape[-1])
         if t<1: raise RuntimeError("Referencia sin frames")
         codes=self.run("quant","codes",acoustic_features=np.ascontiguousarray(a[...,:t]),semantic_features=np.ascontiguousarray(s[...,:t]))
-        if codes.ndim!=3 or codes.shape[:2]!=(1,NCB):
-            raise RuntimeError("Shape Higgs inesperado: "+str(codes.shape))
-        return codes.reshape(NCB,-1).astype(np.int64)
+        print("Higgs codes:",codes.shape,flush=True)
+        return normalize_higgs_codes(codes)
     def backbone(self,ids,audio,attention):
         emb=self.run("emb","inputs_embeds",input_ids=ids[None,:,:],audio_mask=audio[None,:])
         hidden=self.run("llm","hidden_states",inputs_embeds=emb,attention_mask=attention[None,None,:,:])
@@ -161,6 +190,22 @@ class Engine:
     def clone(self,x,hz,ref,text,steps,seconds,speed,seed):
         t0=time.perf_counter()
         prefix=self.encode(x,hz)
+        ref_frames=prefix.shape[1]
+        t1=time.perf_counter()
+        chunks=split_target(text,ref,ref_frames,speed) if seconds is None else [text]
+        if len(chunks)>1: print(f"Texto dividido automaticamente en {len(chunks)} segmentos",flush=True)
+        parts=[]; results=[]
+        for i,chunk in enumerate(chunks):
+            print(f"Generacion {i+1}/{len(chunks)}",flush=True)
+            y,stats=self.generate_segment(prefix,ref,chunk,steps,seconds,speed,seed+i)
+            parts.append(postprocess(y)); results.append(stats)
+        gap=np.zeros(2880,dtype=np.float32)
+        joined=np.concatenate([p for i,y in enumerate(parts) for p in ([gap,y] if i else [y])])
+        return joined,{"ref_frames":ref_frames,"frames":sum(s["frames"] for s in results),
+                       "encode_s":t1-t0,"generation_s":sum(s["generation_s"] for s in results),
+                       "decode_s":sum(s["decode_s"] for s in results),"segments":len(chunks)}
+
+    def generate_segment(self,prefix,ref,text,steps,seconds,speed,seed):
         ref_frames=prefix.shape[1]
         t1=time.perf_counter()
         frames,raw=frames_for(text,ref,ref_frames,speed)
@@ -191,7 +236,7 @@ class Engine:
         t2=time.perf_counter()
         y=self.run("dec","waveform_24k",codes=tokens[:,None,:]).reshape(-1)
         if not y.size or not np.isfinite(y).all(): raise RuntimeError("Audio invalido")
-        return y,{"ref_frames":ref_frames,"frames":frames,"encode_s":t1-t0,"generation_s":t2-t1,"decode_s":time.perf_counter()-t2}
+        return y,{"ref_frames":ref_frames,"frames":frames,"generation_s":t2-t1,"decode_s":time.perf_counter()-t2}
 
 def postprocess(y,hz=24000):
     peak=float(np.abs(y).max())
@@ -272,7 +317,6 @@ def main():
     t=time.perf_counter()
     e=Engine(a.models,a.device)
     y,stats=e.clone(x,hz,ref,text,a.steps,a.seconds,a.speed,a.seed)
-    y=postprocess(y)
     write_wav(a.output,y)
     print(json.dumps({**stats,"total_s":time.perf_counter()-t,"audio_s":len(y)/24000,"requested_device":a.device,"sample_rate":24000},indent=2))
 
