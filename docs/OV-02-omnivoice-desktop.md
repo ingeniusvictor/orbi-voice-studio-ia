@@ -52,3 +52,6 @@ QA gráfica reportada por usuario: 8 pasos muy malo, 16 mejor, 32 bastante simil
 
 ### QA-OV04-001 — Primer resultado acelerado (28-11-2026)
 El usuario reportó 22/22 pruebas aprobadas en HP con ONNX Runtime GPU 1.32.0, dependencias CUDA 13/cuDNN y proveedores CUDA, TensorRT y CPU listados. Tras corregir el quoting del lanzador (fe732697), reportó generación con aceleración en solo 20 segundos. El perfil exacto, duración del WAV, tiempos CPU comparables, consumo VRAM, uso efectivo por operador y fidelidad auditiva del resultado CUDA aún no se han confirmado. No calcular speedup ni declarar equivalencia de calidad sin esas mediciones. Conservar baseline CPU y biblioteca local.
+
+### QA-OV04-001 — Confirmación de calidad y perfil
+El usuario confirmó que los 20 segundos reportados corresponden a 32 pasos con aceleración CUDA y que la similitud vocal percibida se mantuvo: parecida, no idéntica. PASS funcional y perceptual preliminar de la ejecución acelerada HP; perfil de referencia recomendado: CUDA / 32 pasos. No equivale a identidad vocal exacta ni a igualdad objetiva CPU/GPU. Duración del audio, tiempo CPU comparable, VRAM máxima y perfilado por operador siguen pendientes. Preservar la ruta CPU y los modelos existentes. Priorizar consolidación de los motores en un estudio común y mejora de fidelidad con pruebas controladas.
