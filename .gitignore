@@ -1,0 +1,49 @@
+# Entornos y caches
+.venv/
+venv/
+__pycache__/
+*.pyc
+node_modules/
+dist/
+build/
+.cache/
+.tmp/
+
+# Modelos y pesos (no versionar)
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.onnx
+
+# Audio y perfiles de voz privados
+voces/
+salidas/
+outputs/
+recordings/
+references/
+profiles/
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.webm
+
+# Datos, claves y config local
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite3
+*.db
+config.local.json
+secrets.*
+*.key
+*.pem
+
+# Windows / IDE
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
