@@ -4,7 +4,7 @@ import shutil
 import subprocess
 import wave
 from pathlib import Path
-from reference_audio import read_reference, inspect_reference
+from reference_audio import read_reference, inspect_reference, prepare_reference
 import numpy as np
 from omnivoice_lab import frames_for, schedule, resolve_slots, MASK, postprocess, resample
 
@@ -62,7 +62,7 @@ class AudioImportTests(unittest.TestCase):
         self.assertEqual(inspect_reference(p)["duration_seconds"],3)
     def test_short_and_long_rejected(self):
         for seconds in (1,13):
-            with self.assertRaisesRegex(ValueError,"2-12"):
+            with self.assertRaises(ValueError):
                 read_reference(self.make_wav(seconds))
     @unittest.skipUnless(shutil.which("ffmpeg"),"FFmpeg no disponible")
     def test_compressed_audio(self):
@@ -87,5 +87,39 @@ class AudioImportTests(unittest.TestCase):
         p.write_bytes(b"not audio")
         with self.assertRaisesRegex(ValueError,"No se pudo leer"):
             read_reference(p)
+
+    def test_long_import(self):
+        for seconds in (34,36,40,60):
+            source=self.make_wav(seconds)
+            info=inspect_reference(source)
+            self.assertEqual(info["duration_seconds"],seconds)
+            self.assertTrue(info["needs_selection"])
+            before=source.read_bytes()
+            out=self.root/f"selected-{seconds}.wav"
+            info=prepare_reference(source,out,5.5,8)
+            self.assertEqual(info["start_seconds"],5.5)
+            self.assertEqual(inspect_reference(out)["duration_seconds"],8)
+            self.assertEqual(source.read_bytes(),before)
+    def test_over_limit_and_bad_selection(self):
+        with self.assertRaisesRegex(ValueError,"2-60"):
+            inspect_reference(self.make_wav(61))
+        source=self.make_wav(34)
+        for start,duration in ((-1,8),(30,8),(0,13),(0,1),(float("nan"),8)):
+            with self.assertRaises(ValueError):
+                prepare_reference(source,self.root/"bad-selection.wav",start,duration)
+        self.assertFalse((self.root/"bad-selection.wav").exists())
+        with self.assertRaises(ValueError):
+            prepare_reference(source,source,0,8)
+    @unittest.skipUnless(shutil.which("ffmpeg"),"FFmpeg no disponible")
+    def test_long_ogg_selection(self):
+        source=self.make_wav(36)
+        ogg=self.root/"long.ogg"
+        subprocess.run([shutil.which("ffmpeg"),"-hide_banner","-loglevel","error","-i",str(source),"-c:a","libvorbis",str(ogg)],check=True,capture_output=True)
+        info=inspect_reference(ogg)
+        self.assertAlmostEqual(info["duration_seconds"],36,delta=.1)
+        self.assertTrue(info["needs_selection"])
+        out=self.root/"selected.wav"
+        prepare_reference(ogg,out,10,8)
+        self.assertEqual(inspect_reference(out)["duration_seconds"],8)
 
 if __name__=="__main__": unittest.main()
