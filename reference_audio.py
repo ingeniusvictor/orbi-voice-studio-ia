@@ -59,15 +59,13 @@ def read_source(path):
             raise ValueError("FFmpeg no produjo un WAV PCM16 valido.") from exc
 
 def read_reference(path):
-    samples, hz = read_source(path)
-    if len(samples) > MAX_SECONDS * hz:
-        raise ValueError("Referencia de clonacion: 2-12 s. Prepare primero un fragmento.")
-    return samples, hz
+    # Full reference experimental mode; explicit optional clipping remains separate.
+    return read_source(path)
 
 def inspect_reference(path):
     samples, hz = read_source(path)
     return {"duration_seconds": round(len(samples) / hz, 6), "sample_rate": hz,
-            "channels": 1, "valid": True, "needs_selection": len(samples) > MAX_SECONDS * hz}
+            "channels": 1, "valid": True, "needs_selection": False, "experimental_long_reference": len(samples) > MAX_SECONDS * hz}
 
 def prepare_reference(path, output, start=0., duration=8.):
     import math
