@@ -6,9 +6,32 @@ import wave
 from pathlib import Path
 from reference_audio import read_reference, inspect_reference, prepare_reference
 import numpy as np
-from omnivoice_lab import frames_for, schedule, resolve_slots, MASK, postprocess, resample
+from omnivoice_lab import frames_for, schedule, resolve_slots, MASK, postprocess, resample, normalize_higgs_codes, split_target, Engine
 
 class PortTests(unittest.TestCase):
+    def test_actual_higgs_layout(self):
+        expected=(np.arange(8*411,dtype=np.int64)%1024).reshape(8,411)
+        np.testing.assert_array_equal(normalize_higgs_codes(expected[:,None,:]),expected)
+        np.testing.assert_array_equal(normalize_higgs_codes(expected[None,:,:]),expected)
+        for invalid in (np.zeros((8,2,411),dtype=np.int64),np.full((8,1,411),1024),np.zeros((8,1,0),dtype=np.int64)):
+            with self.assertRaises(RuntimeError): normalize_higgs_codes(invalid)
+    def test_target_segmentation(self):
+        text=" ".join(["Una frase de prueba para generar voz."]*8)
+        chunks=split_target(text,"Referencia vocal de prueba",411,1)
+        self.assertGreater(len(chunks),1)
+        self.assertEqual(" ".join(chunks),text)
+        self.assertTrue(all(frames_for(x,"Referencia vocal de prueba",411,1)[1]<=200 for x in chunks))
+    def test_clone_reuses_reference(self):
+        from unittest.mock import Mock
+        e=Engine.__new__(Engine)
+        e.encode=Mock(return_value=np.zeros((8,411),dtype=np.int64))
+        e.generate_segment=Mock(return_value=(np.ones(2400,dtype=np.float32)*.2,{"frames":20,"generation_s":1,"decode_s":.1}))
+        text=" ".join(["Una frase de prueba para generar voz."]*4)
+        y,stats=e.clone(np.zeros(100),24000,"Referencia vocal de prueba",text,8,None,1,42)
+        self.assertEqual(e.encode.call_count,1)
+        self.assertGreater(stats["segments"],1)
+        self.assertEqual(e.generate_segment.call_count,stats["segments"])
+        self.assertEqual(len(y),2400*stats["segments"]+2880*(stats["segments"]-1))
     def test_schedule(self):
         for n in (160,400,1600):
             for s in (4,8,16,32):
