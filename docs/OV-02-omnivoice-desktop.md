@@ -1,0 +1,30 @@
+# OV-01/02 — Recuperación Android y portabilidad Windows
+
+## Baselines preservados
+- Android: ingeniusvictor/orbi-omnivoice-android (commit f4538bd3a6320299b15eef427630fca0e8885834), v0.10.1. No se modifica.
+- Windows: rama feat/orbi-voice-mvp-qwen3tts-20261127, no main. Se conserva MVP, biblioteca, API, experimentos ICL y QA. La clonación femenina reportada en QA-005 no demuestra identidad vocal.
+- Esta rama añade un laboratorio separado, no altera main.py ni sustituye Qwen3-TTS. No se declara producto integrado.
+
+## Fuente técnica
+Código Android: app/src/main/java/com/orbiecosystem/omnivoice/OmniVoiceEngine.kt, ModelCatalog.kt, RuleDurationEstimator.kt, AudioPostProcessor.kt y WavIO.kt. El motor usa WAV PCM16, referencia 2–12 s, resample lineal 24/16 kHz, Higgs acústico/semántico/cuantizador, 8 codebooks, máscara 1024, LLM bidireccional INT4, atención booleana 4D, CFG cond/uncond serializado y decodificación 24 kHz. El texto de referencia literal se concatena con el objetivo. Se portan selección iterativa de slots, duración y limpieza final; NumPy y RNG difieren de Kotlin, por lo que no se exige igualdad bit a bit.
+
+El catálogo conserva rutas y tamaños mínimos de Android, incluida la variante bidireccional externa. Las descargas son explícitas, desde las mismas URLs no fijadas a revisión; local-sha256.json registra huellas de los archivos recibidos, no prueba identidad con la APK ni autenticidad upstream. Si hay un pack Android verificablemente idéntico, copiarlo localmente con sus subdirectorios y preferirlo. No redistribuir modelos ni grabaciones. Uso I+D/no comercial de los pesos OmniVoice hasta aclarar licencias, incluidas conversiones. Revisar:
+- https://huggingface.co/onnx-community/OmniVoice-Onnx
+- https://huggingface.co/prskid1000/OmniVoice-Onnx-bidirectional
+
+## HP — primera prueba
+PowerShell normal, en la raíz de esta rama:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\OV-02-HP.ps1 -Download -Clone
+```
+Instala dependencias en entorno separado, ejecuta pruebas unitarias y descarga modelos externos a %LOCALAPPDATA%\ORBI\Voice\OV02. Usa CPU primero para reproducir el camino de corrección del backbone Android. Se pide muestra WAV autorizada, transcripción literal y frase corta. Para repetir, omita -Download. Para probar CUDA después de un PASS CPU:
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\OV-02-HP.ps1 -Device cuda -Clone
+```
+CUDA requiere bibliotecas compatibles con la versión instalada de ONNX Runtime GPU (CUDA/cuDNN). No se instalan automáticamente ni se asume compatibilidad por el driver. El proveedor CUDA listado no prueba que todos los operadores se ejecuten en GPU. Si CUDA no se inicia, se informa error. No modificar entornos Qwen ni LUMIA.
+
+## QA real
+En Android 0.10.1, verificar modelos, modo avión, misma muestra y texto, pasos 8 si están disponibles, anotar duración, latencia y escuchar WAV. Preferir muestra 5–8 s; para comparar Qwen usar exactamente la misma referencia autorizada. En Windows conservar WAV y resultados en LOCALAPPDATA; no subirlos. Medir similitud, inteligibilidad, naturalidad y final de frase; comparar al menos 3 repeticiones con textos cortos. Medir VRAM en prueba CUDA separada con nvidia-smi. No prometer aceleración ni equivalencia de audio sin evidencia. Pruebas unitarias incluidas, no ejecutadas por el autor en HP.
+
+## Próximo hito
+Solo después de PASS de clonación y calidad, extraer proveedor común, persistir transcripción editable y consentimientos locales, añadir selección de motor en UI existente y pruebas de regresión Qwen. ASR local Whisper se recuperará en fase posterior; ahora transcripción manual literal. No fusionar main hasta validación física. Android Mobile se moderniza después sin perder su applicationId ni datos.
