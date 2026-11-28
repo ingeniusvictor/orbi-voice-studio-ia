@@ -18,6 +18,7 @@ build/
 
 # Audio y perfiles de voz privados
 voces/
+data/
 salidas/
 outputs/
 recordings/
