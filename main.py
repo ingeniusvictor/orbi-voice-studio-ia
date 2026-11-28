@@ -9,13 +9,14 @@ import json
 import os
 import re
 import subprocess
+import shutil
 import threading
 import time
 import uuid
 import wave
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -36,7 +37,10 @@ LLAMA_EXE = Path(
 )
 MODEL = REFERENCE / "modelo" / "Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf"
 VOCODER = REFERENCE / "modelo" / "mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf"
-VOICE_ROOT = REFERENCE / "voces"
+VOICE_ROOT = REFERENCE / "voces"  # Legacy reference voices; read-only.
+ORBI_VOICES = ROOT / "data" / "voces"  # New user-created voices live only in ORBI.
+MAX_REFERENCE_BYTES = 20 * 1024 * 1024
+ALLOWED_AUDIO_EXTENSIONS = {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac"}
 OUTPUTS = ROOT / "salidas"
 OUTPUTS.mkdir(parents=True, exist_ok=True)
 GPU = "Vulkan0"
@@ -57,21 +61,47 @@ def source_ready() -> bool:
 
 
 def public_voices() -> list[dict[str, str]]:
+    """Show the older Narrador1 library and ORBI's own voice library."""
     results: list[dict[str, str]] = []
-    if not VOICE_ROOT.is_dir():
-        return results
-    for directory in sorted(VOICE_ROOT.iterdir()):
-        if not directory.is_dir() or not re.fullmatch(r"[a-f0-9]{12}", directory.name):
-            continue
-        if not (directory / "referencia.wav").is_file():
-            continue
-        try:
-            metadata = json.loads((directory / "voz.json").read_text(encoding="utf-8"))
-            name = str(metadata.get("nombre", "Voz sin nombre"))[:80]
-            results.append({"id": directory.name, "name": name})
-        except (OSError, ValueError, TypeError, AttributeError):
-            continue
+    if VOICE_ROOT.is_dir():
+        for directory in sorted(VOICE_ROOT.iterdir()):
+            if not directory.is_dir() or not re.fullmatch(r"[a-f0-9]{12}", directory.name):
+                continue
+            if not (directory / "referencia.wav").is_file():
+                continue
+            try:
+                metadata = json.loads((directory / "voz.json").read_text(encoding="utf-8"))
+                name = str(metadata.get("nombre", "Voz sin nombre"))[:80]
+                results.append({"id": directory.name, "name": name})
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue
+    if ORBI_VOICES.is_dir():
+        for directory in sorted(ORBI_VOICES.iterdir()):
+            if not directory.is_dir() or not re.fullmatch(r"orbi_[a-f0-9]{12}", directory.name):
+                continue
+            if not (directory / "referencia.wav").is_file():
+                continue
+            try:
+                metadata = json.loads((directory / "voz.json").read_text(encoding="utf-8"))
+                name = str(metadata.get("nombre", "Voz sin nombre"))[:80]
+                results.append({"id": directory.name, "name": name})
+            except (OSError, ValueError, TypeError, AttributeError):
+                continue
     return results
+
+
+def voice_wav_path(voice_id: str) -> Path:
+    if re.fullmatch(r"orbi_[a-f0-9]{12}", voice_id):
+        return ORBI_VOICES / voice_id / "referencia.wav"
+    if re.fullmatch(r"[a-f0-9]{12}", voice_id):
+        return VOICE_ROOT / voice_id / "referencia.wav"
+    raise HTTPException(status_code=404, detail="Voz no encontrada.")
+
+
+def require_local_origin(request: Request) -> None:
+    origin = request.headers.get("origin")
+    if origin and origin not in {"http://127.0.0.1:8091", "http://localhost:8091"}:
+        raise HTTPException(status_code=403, detail="Origen no autorizado.")
 
 
 @app.get("/")
@@ -102,6 +132,105 @@ def voices() -> list[dict[str, str]]:
     return public_voices()
 
 
+@app.post("/api/voices", status_code=201)
+async def add_voice(
+    request: Request,
+    audio: UploadFile = File(...),
+    nombre: str = Form(...),
+    consentimiento: bool = Form(...),
+) -> dict:
+    require_local_origin(request)
+    if not consentimiento:
+        raise HTTPException(status_code=400, detail="Confirma que tienes consentimiento para usar esta voz.")
+    name = nombre.strip()
+    if not 1 <= len(name) <= 80:
+        raise HTTPException(status_code=400, detail="El nombre debe tener entre 1 y 80 caracteres.")
+    ext = Path(audio.filename or "").suffix.lower()
+    if ext not in ALLOWED_AUDIO_EXTENSIONS:
+        raise HTTPException(status_code=415, detail="Formato no permitido. Usa WAV, MP3, M4A, OGG, WEBM o FLAC.")
+    if not shutil.which("ffmpeg"):
+        raise HTTPException(status_code=503, detail="FFmpeg no esta instalado o no esta disponible en PATH.")
+
+    # Bound input size; avoid leaving the raw recording in the app after conversion.
+    contents = await audio.read(MAX_REFERENCE_BYTES + 1)
+    await audio.close()
+    if not contents:
+        raise HTTPException(status_code=400, detail="El audio enviado esta vacio.")
+    if len(contents) > MAX_REFERENCE_BYTES:
+        raise HTTPException(status_code=413, detail="El archivo supera el limite de 20 MB.")
+
+    voice_id = "orbi_" + uuid.uuid4().hex[:12]
+    target = ORBI_VOICES / voice_id
+    target.mkdir(parents=True, exist_ok=False)
+    original = target / ("original" + ext)
+    dest = target / "referencia.wav"
+    try:
+        original.write_bytes(contents)
+        try:
+            result = subprocess.run(
+                [
+                    "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                    "-y", "-i", str(original),
+                    "-vn", "-ac", "1", "-ar", "24000",
+                    "-acodec", "pcm_s16le", str(dest),
+                ],
+                capture_output=True, text=True, errors="replace", timeout=45,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except subprocess.TimeoutExpired:
+            raise HTTPException(status_code=408, detail="La conversion del audio excedio el tiempo permitido.")
+        except OSError:
+            raise HTTPException(status_code=500, detail="No se pudo ejecutar FFmpeg.")
+
+        if result.returncode != 0 or not dest.is_file():
+            raise HTTPException(status_code=422, detail="No se pudo convertir el archivo. Usa una grabacion de voz clara.")
+        try:
+            with wave.open(str(dest), "rb") as track:
+                duration = track.getnframes() / track.getframerate()
+                if track.getnchannels() != 1 or track.getframerate() != 24000:
+                    raise ValueError("Formato WAV inesperado")
+        except (OSError, wave.Error, ZeroDivisionError, ValueError):
+            raise HTTPException(status_code=422, detail="El audio convertido no es un WAV valido.")
+        if not 5 <= duration <= 18:
+            raise HTTPException(
+                status_code=422,
+                detail=f"La muestra dura {duration:.1f} s. Graba entre 5 y 18 segundos de voz limpia.",
+            )
+        (target / "voz.json").write_text(
+            json.dumps({"nombre": name, "duracion": round(duration, 2), "origen": "orbi"},
+                       indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        return {"id": voice_id, "name": name, "duration_seconds": round(duration, 2)}
+    except BaseException:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+    finally:
+        original.unlink(missing_ok=True)
+
+
+@app.delete("/api/voices/{voice_id}")
+def delete_voice(voice_id: str, request: Request) -> dict:
+    require_local_origin(request)
+    if not re.fullmatch(r"orbi_[a-f0-9]{12}", voice_id):
+        raise HTTPException(status_code=403, detail="Solo puedes eliminar voces creadas en ORBI.")
+    directory = ORBI_VOICES / voice_id
+    if not directory.is_dir():
+        raise HTTPException(status_code=404, detail="La voz no existe.")
+    shutil.rmtree(directory)
+    return {"ok": True}
+
+
+@app.get("/api/voices/{voice_id}/audio")
+def preview_voice(voice_id: str) -> FileResponse:
+    if not re.fullmatch(r"(orbi_)?[a-f0-9]{12}", voice_id):
+        raise HTTPException(status_code=404, detail="La voz no existe.")
+    file = voice_wav_path(voice_id)
+    if not file.is_file():
+        raise HTTPException(status_code=404, detail="El audio no existe.")
+    return FileResponse(file, media_type="audio/wav")
+
+
 @app.post("/api/generate")
 def generate(payload: GenerateRequest) -> dict:
     if not source_ready():
@@ -114,7 +243,7 @@ def generate(payload: GenerateRequest) -> dict:
         voice = next((x for x in public_voices() if x["id"] == payload.voice_id), None)
         if voice is None:
             raise HTTPException(status_code=404, detail="La voz seleccionada no esta disponible.")
-        voice_file = VOICE_ROOT / voice["id"] / "referencia.wav"
+        voice_file = voice_wav_path(voice["id"])
 
     if not LOCK.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="Ya existe una sintesis en curso. Intenta cuando termine.")
