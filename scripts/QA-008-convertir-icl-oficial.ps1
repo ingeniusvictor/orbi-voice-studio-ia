@@ -27,12 +27,28 @@ if (-not (Test-Path (Join-Path $source '.git'))) {
     git -C $source remote add origin https://github.com/ggml-org/llama.cpp.git
     Check-Exit 'git remote'
 }
-$head = & git -C $source log -1 --format=%H 2>$null
+# An initialized repository can have an unborn HEAD. Probe quietly
+# without turning native stderr into a terminating PS 5.1 error.
+$head = $null
+$previousEap = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
+    $probe = & git -C $source rev-parse --verify --quiet HEAD 2>$null
+    if ($LASTEXITCODE -eq 0) { $head = [string]$probe }
+} finally {
+    $ErrorActionPreference = $previousEap
+}
 if ($head -ne $revision) {
-    git -C $source fetch --depth 1 origin $revision
-    Check-Exit 'fetch exact upstream revision'
-    git -C $source checkout --detach FETCH_HEAD
-    Check-Exit 'checkout exact upstream revision'
+    $previousEap = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        git -C $source fetch --depth 1 origin $revision
+        Check-Exit 'fetch exact upstream revision'
+        git -C $source checkout --detach FETCH_HEAD
+        Check-Exit 'checkout exact upstream revision'
+    } finally {
+        $ErrorActionPreference = $previousEap
+    }
 }
 $head = & git -C $source rev-parse HEAD
 Check-Exit 'verify upstream revision'
