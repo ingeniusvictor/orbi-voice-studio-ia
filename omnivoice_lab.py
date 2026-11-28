@@ -149,6 +149,8 @@ class Engine:
         from tokenizers import Tokenizer
         if missing(root): raise RuntimeError("Faltan modelos: "+", ".join(missing(root)))
         provider="CUDAExecutionProvider" if device=="cuda" else "CPUExecutionProvider"
+        if device=="cuda" and hasattr(ort,"preload_dlls"):
+            ort.preload_dlls()
         if provider not in ort.get_available_providers():
             raise RuntimeError("Proveedor no disponible: "+provider)
         opts=ort.SessionOptions()
@@ -164,11 +166,16 @@ class Engine:
             "quant":"audio_tokenizer/quantizer_encoder.onnx",
             "dec":"audio_tokenizer/higgs_decoder.onnx",
         }.items():
-            s=ort.InferenceSession(str(root/path),sess_options=opts,providers=[provider] if device=="cpu" else [provider,"CPUExecutionProvider"])
-            if device=="cuda" and provider not in s.get_providers():
+            # Keep the reference encoders and vocoder on CPU to conserve VRAM.
+            # Only the repeatedly executed diffusion backbone requests CUDA.
+            use_cuda=device=="cuda" and key in ("emb","llm","head")
+            providers=[provider,"CPUExecutionProvider"] if use_cuda else ["CPUExecutionProvider"]
+            s=ort.InferenceSession(str(root/path),sess_options=opts,providers=providers)
+            if use_cuda and provider not in s.get_providers():
                 raise RuntimeError("CUDA no iniciado en "+key)
             self.sessions[key]=s
             print(key,s.get_providers(),flush=True)
+            if use_cuda: s.disable_fallback()
         if "attention_mask" not in {x.name for x in self.sessions["llm"].get_inputs()}:
             raise RuntimeError("Backbone incorrecto: falta attention_mask bidireccional")
         self.tok=Tokenizer.from_file(str(root/"int4/tokenizer.json"))
