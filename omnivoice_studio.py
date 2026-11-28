@@ -15,8 +15,8 @@ import uuid
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from reference_audio import inspect_reference
-from omnivoice_lab import missing
+from reference_audio import read_reference
+from omnivoice_lab import missing, resample, write_wav
 
 ROOT = Path(__file__).resolve().parent
 PRIVATE = Path(os.environ.get("LOCALAPPDATA",str(Path.home()))) / "ORBI" / "Voice" / "OV02"
@@ -64,7 +64,8 @@ def write_json(path,data):
 def new_profile(name,source,transcript=None):
     name=name.strip()
     if not name or len(name)>80: raise HTTPException(422,"Nombre de 1 a 80 caracteres.")
-    info=inspect_reference(source)
+    samples,hz=read_reference(source)
+    duration=len(samples)/hz
     PROFILES.mkdir(parents=True,exist_ok=True)
     key=uuid.uuid4().hex
     dest=PROFILES/key
@@ -74,6 +75,7 @@ def new_profile(name,source,transcript=None):
         if not re.fullmatch(r"\.[a-z0-9]{1,8}",suffix): suffix=".audio"
         saved=dest/("reference"+suffix)
         shutil.copyfile(source,saved)
+        write_wav(dest/"preview.wav",resample(samples,hz,24000))
         if transcript is None:
             if not ASR_PY.is_file(): raise RuntimeError("Whisper local no preparado.")
             result=subprocess.run([str(ASR_PY),str(ROOT/"reference_asr.py"),"--model",str(ASR),
@@ -81,7 +83,7 @@ def new_profile(name,source,transcript=None):
             if result.returncode: raise RuntimeError("Whisper no pudo transcribir el audio.")
             transcript=(dest/"asr.txt").read_text(encoding="utf-8").strip()
         if not transcript.strip() or len(transcript)>2000: raise ValueError("Transcripcion vacia o demasiado larga.")
-        profile={"id":key,"name":name,"reference":saved.name,"duration":info["duration_seconds"],
+        profile={"id":key,"name":name,"reference":saved.name,"duration":duration,
                  "transcript":transcript.strip(),"authorized":True}
         write_json(dest/"profile.json",profile)
         return profile
@@ -145,9 +147,7 @@ def resume(payload: Resume):
 @app.get("/api/voices/{identifier}/audio")
 def voice_audio(identifier: str):
     d=directory(PROFILES,identifier)
-    p=read_json(d/"profile.json")
-    # Normalize for browser playback (original stays in profile).
-    return FileResponse(d/p["reference"])
+    return FileResponse(d/"preview.wav",media_type="audio/wav")
 
 class Edit(BaseModel):
     transcript: str=Field(min_length=1,max_length=2000)
@@ -237,4 +237,4 @@ def result_audio(identifier: str,step: int):
     d=directory(JOBS,identifier)
     path=d/"audio"/f"pasos-{step}.wav"
     if not path.is_file(): raise HTTPException(404,"No encontrado.")
-    return FileResponse(path,media_type="audio/wav",filename=path.name)
+    return FileResponse(path,media_type="audio/wav")
