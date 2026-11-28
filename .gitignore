@@ -48,3 +48,6 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Isolated OmniVoice QA environments
+.venv-ov02-*/
