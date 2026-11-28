@@ -22,7 +22,8 @@ class OrbiCoreTests(unittest.TestCase):
             invalid.mkdir()
             (invalid / "referencia.wav").write_bytes(b"sample")
             (invalid / "voz.json").write_text(json.dumps({"nombre": "Ignore"}), encoding="utf-8")
-            with patch.object(main, "VOICE_ROOT", root):
+            with patch.object(main, "VOICE_ROOT", root), \
+                 patch.object(main, "ORBI_VOICES", root / "new-voices-none"):
                 result = main.public_voices()
             self.assertEqual(result, [{"id": "abc123abc123", "name": "Narrador1"}])
 
