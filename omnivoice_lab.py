@@ -11,7 +11,7 @@ import time
 import unicodedata
 import wave
 import numpy as np
-from reference_audio import read_reference, inspect_reference
+from reference_audio import read_reference, inspect_reference, prepare_reference
 
 BASE = "https://huggingface.co/onnx-community/OmniVoice-Onnx/resolve/main/"
 BIDIR = "https://huggingface.co/prskid1000/OmniVoice-Onnx-bidirectional/resolve/main/"
@@ -221,6 +221,9 @@ def main():
     p.add_argument("--check",action="store_true")
     p.add_argument("--device",choices=["cpu","cuda"],default="cpu")
     p.add_argument("--reference",type=Path)
+    p.add_argument("--prepare-reference",action="store_true")
+    p.add_argument("--reference-start",type=float,default=0.)
+    p.add_argument("--reference-duration",type=float,default=8.)
     p.add_argument("--inspect-reference",action="store_true",help="Validate local audio before requesting transcript")
     p.add_argument("--transcript",type=Path,help="Local UTF-8 file with exact reference transcript")
     p.add_argument("--text",type=Path,help="Local UTF-8 text file")
@@ -238,6 +241,13 @@ def main():
         absent=missing(a.models)
         print(json.dumps({"missing":absent,"complete_by_size":not absent},indent=2))
         if absent: raise SystemExit(2)
+        return
+    if a.prepare_reference:
+        if not a.reference or not a.output or not a.consent: p.error("Requiere archivo autorizado y salida nueva")
+        try:
+            print(json.dumps(prepare_reference(a.reference,a.output,a.reference_start,a.reference_duration),indent=2))
+        except (ValueError, OSError) as exc:
+            p.error(str(exc))
         return
     if a.inspect_reference:
         if not a.reference or not a.consent: p.error("Requiere archivo de referencia autorizado")
