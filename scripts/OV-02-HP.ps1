@@ -29,7 +29,7 @@ Run-Native -Exe $python -Arguments @('-m','unittest','discover','-s','tests','-p
 Run-Native -Exe $python -Arguments @('-c','import onnxruntime as o; print(o.__version__, o.get_available_providers())')
 if ($Download -or $Clone) {
     Write-Host 'Los pesos OmniVoice se mantienen en I+D/no comercial. Revise las licencias de los repositorios de origen.'
-    if ((Read-Host 'Escriba ACEPTO para continuar') -cne 'ACEPTO') { throw 'Cancelado' }
+    if ((Read-Host 'Escriba ACEPTO para continuar').Trim() -ne 'ACEPTO') { throw 'Cancelado' }
 }
 if ($Download) {
     Run-Native -Exe $python -Arguments @('omnivoice_lab.py','--models',$models,'--download','--accept-research-license')
@@ -37,9 +37,22 @@ if ($Download) {
     Run-Native -Exe $python -Arguments @('omnivoice_lab.py','--models',$models,'--check')
 }
 if (!$Clone) { return }
-if ((Read-Host 'Confirma que la voz es propia o tienes autorizacion? Escriba SI') -cne 'SI') { throw 'Cancelado' }
-$ref = (Read-Host 'Ruta absoluta del WAV PCM16 autorizado (2-12 segundos)').Trim('"')
-if (!(Test-Path -LiteralPath $ref -PathType Leaf)) { throw 'Referencia no encontrada' }
+if ((Read-Host 'Confirma que la voz es propia o tienes autorizacion? Escriba SI').Trim() -ne 'SI') { throw 'Cancelado' }
+Write-Host 'Formatos: WAV, MP3, M4A, AAC, FLAC, OGG, OPUS, WEBM, WMA y otros decodificables por FFmpeg.'
+Write-Host 'Referencia de 2 a 12 segundos. El original se conserva.'
+if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+    Write-Warning 'FFmpeg no disponible en PATH. Solo PCM16 compatible.'
+}
+while ($true) {
+    $ref = (Read-Host 'Arrastra o introduce la ruta del audio autorizado').Trim().Trim('"')
+    if (!(Test-Path -LiteralPath $ref -PathType Leaf)) {
+        Write-Warning 'Referencia no encontrada. Intenta de nuevo.'
+        continue
+    }
+    & $python omnivoice_lab.py --models $models --reference $ref --inspect-reference --consent
+    if ($LASTEXITCODE -eq 0) { break }
+    Write-Warning 'Selecciona otro audio valido (Ctrl+C para cancelar).'
+}
 $transcript = Read-Host 'Transcripcion literal de la referencia'
 $text = Read-Host 'Texto corto a generar (misma frase que Android)'
 if ([string]::IsNullOrWhiteSpace($transcript) -or [string]::IsNullOrWhiteSpace($text)) { throw 'Textos vacios' }
