@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>ORBI Voice Studio IA — Laboratorio</title>
+  <style>
+    :root {font-family:Inter,"Segoe UI",system-ui,sans-serif;color:#eff7ff;background:#080e17}
+    *{box-sizing:border-box} body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 100% 0%,#12283c 0,transparent 46%),#080e17}
+    header{height:80px;border-bottom:1px solid #203347;background:#0c1523c9;display:flex;align-items:center;justify-content:space-between;padding:0 max(32px,calc((100vw - 1220px)/2))}
+    .brand{display:flex;gap:14px;align-items:center}.logo{height:44px;width:44px;border:1px solid #42b9bb60;border-radius:14px;display:grid;place-items:center;background:linear-gradient(145deg,#1a5977,#19243a);font-size:24px}
+    h1{font-size:18px;margin:0;letter-spacing:.5px}.overline{font-size:10px;letter-spacing:2.5px;text-transform:uppercase;color:#61d7cd;font-weight:800}
+    .sub{color:#829db2;font-size:12px;margin-top:3px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#e3ac53;margin-right:8px}
+    .dot.ok{background:#3cd6a0}.tag{border:1px solid #28435b;background:#102138;padding:8px 14px;border-radius:100px;color:#bbd2e6;font-size:12px}
+    main{max-width:1220px;margin:42px auto;padding:0 22px}
+    .heading{margin-bottom:25px;display:flex;align-items:end;justify-content:space-between;gap:14px}
+    h2{margin:8px 0 7px;font-size:28px;letter-spacing:-.7px}.muted{color:#8ca3b9;font-size:14px;line-height:1.6}
+    .layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,.9fr);gap:18px}
+    .panel{background:#101a29de;border:1px solid #26394c;border-radius:18px;padding:27px;box-shadow:0 12px 40px #03081330}
+    .panel h3{margin:0 0 8px;font-size:16px} .panel small{color:#8eabc1}
+    label{display:block;font-size:12px;color:#a6bfd2;font-weight:650;letter-spacing:.25px;margin:20px 0 9px}
+    textarea,select{width:100%;color:#eff7ff;background:#0b1320;border:1px solid #2b4055;border-radius:11px;padding:14px;outline:none;font:inherit;transition:border-color .2s}
+    textarea{resize:vertical;min-height:180px;line-height:1.6;font-size:14px}
+    textarea:focus,select:focus{border-color:#4bc9cb;box-shadow:0 0 0 3px #2a9dba25}
+    .controls{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+    .counter{display:flex;justify-content:space-between;font-size:11px;color:#8ca3b9;margin-top:8px}
+    .button{appearance:none;border:0;border-radius:11px;padding:14px 21px;background:linear-gradient(110deg,#31beba,#5478ed);color:#fff;font-size:14px;font-weight:750;cursor:pointer}
+    .button:disabled{opacity:.45;cursor:not-allowed}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:23px}
+    .hint{font-size:12px;color:#8fa9bc}.chips{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:20px}
+    .chip{background:#0b1422;padding:13px;border:1px solid #2a3d51;border-radius:10px}
+    .chip b{display:block;margin-top:6px;font-size:16px}.chip span{font-size:11px;color:#7898af}
+    .result{margin-top:20px;border-top:1px solid #26394c;padding-top:17px;display:none}
+    .result.visible{display:block}.result audio{width:100%;margin:12px 0}
+    a{color:#57d0cf;text-decoration:none}a:hover{text-decoration:underline}
+    .notice{margin-top:15px;color:#b7d6e6;background:#0c2230;border:1px solid #245466;padding:12px;border-radius:10px;font-size:12px;line-height:1.6}
+    .error{color:#ffc1bd;background:#321c25;border-color:#743847}
+    .timeline{margin-top:18px;border-top:1px solid #273b4d;padding-top:18px;color:#9bb4c7;font-size:13px}
+    .timeline strong{color:#e5f4ff}.timeline p{line-height:1.7;margin:8px 0 0}
+    footer{margin-top:30px;color:#617f95;font-size:11px;display:flex;justify-content:space-between}
+    @media(max-width:900px){.layout{grid-template-columns:1fr}.heading{align-items:start;flex-direction:column}}
+    @media(max-width:560px){header{padding:0 16px}.tag{display:none}.controls{grid-template-columns:1fr}main{margin-top:22px}.panel{padding:20px}.chips{grid-template-columns:1fr 1fr}.row{flex-wrap:wrap}}
+  </style>
+</head>
+<body>
+<header>
+  <div class="brand"><div class="logo" aria-hidden="true">◉</div><div><div class="overline">ORBI ECOSYSTEM</div><h1>Voice Studio IA</h1><div class="sub">Motor de voz local · Edición experimental</div></div></div>
+  <div class="tag"><span class="dot" id="indicator"></span><span id="globalStatus">Comprobando motor…</span></div>
+</header>
+<main>
+  <div class="heading"><div><div class="overline">SÍNTESIS INTELIGENTE</div><h2>Tu estudio de voz, en tu equipo.</h2><div class="muted">Generación y clonación autorizada de voz, sin servicios externos.</div></div><div class="tag">MVP 0.1 · ASUS / Vulkan0</div></div>
+  <div class="layout">
+    <section class="panel" aria-label="Estudio de generación">
+      <div class="overline">01 / CREAR AUDIO</div>
+      <h3 style="margin-top:10px">Texto a voz</h3>
+      <small>Primer proveedor: Qwen3-TTS 1.7B Q4_K_M</small>
+      <label for="text">Texto en español</label>
+      <textarea id="text" maxlength="350">Hola, soy ORBI Voice Studio IA. Esta voz se genera de forma local en mi computadora.</textarea>
+      <div class="counter"><span>Frases cortas para validar el rendimiento</span><span id="counter">0 / 350</span></div>
+      <div class="controls">
+        <div><label for="voice">Voz de referencia (opcional)</label><select id="voice"><option value="">Voz predeterminada</option></select></div>
+        <div><label for="gpu">Perfil de ejecución</label><select id="gpu" disabled><option>ASUS · NVIDIA Vulkan0 · 2048 tokens</option></select></div>
+      </div>
+      <div class="row"><button id="generate" class="button" disabled>Generar audio</button><div class="hint" id="progress">Comprobando configuración…</div></div>
+      <div class="notice" id="message">La voz de referencia se lee desde el laboratorio local y no se envía a la nube.</div>
+      <div id="result" class="result"><div class="overline">RESULTADO</div><h3 id="resultTitle" style="margin:12px 0 0">Audio generado</h3><audio id="player" controls preload="metadata"></audio><div><a id="download" href="#" download>Descargar archivo WAV</a></div></div>
+    </section>
+    <aside class="panel" aria-label="Diagnóstico de motor">
+      <div class="overline">02 / RENDIMIENTO</div>
+      <h3 style="margin-top:10px">Estado del motor</h3>
+      <small id="description">Verificando llama.cpp…</small>
+      <div class="chips">
+        <div class="chip"><span>Modelo</span><b>Q4_K_M</b></div>
+        <div class="chip"><span>Acelerador</span><b>Vulkan0</b></div>
+        <div class="chip"><span>Contexto</span><b>2048</b></div>
+      </div>
+      <div class="timeline"><strong>Mediciones del laboratorio</strong>
+        <p><b>QA-001:</b> primera síntesis validada en ASUS.<br>22,34 s de ejecución / 2,48 s de audio.</p>
+        <p><b>QA-002:</b> clonación con Narrador1 ejecutada.<br>8,28 s de ejecución / 4,96 s de audio.</p>
+      </div>
+      <div class="timeline"><strong>Esta sesión</strong><p id="metric">Todavía no has generado audio en ORBI.</p></div>
+      <div class="timeline"><strong>Privacidad</strong><p>Servidor limitado a 127.0.0.1. Los WAV permanecen en este equipo. Usa únicamente voces propias o autorizadas.</p></div>
+    </aside>
+  </div>
+  <footer><span>ORBI ECOSYSTEM · Desarrollo independiente de LUMIA</span><span>Laboratorio experimental — no publicado como versión estable</span></footer>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const status = byId('globalStatus'), indicator = byId('indicator'), button = byId('generate');
+  const input = byId('text'), voice = byId('voice'), message = byId('message');
+  const progress = byId('progress'), result = byId('result');
+  function updateCount(){ byId('counter').textContent = input.value.length + ' / 350'; }
+  input.addEventListener('input', updateCount); updateCount();
+  async function api(url, options){
+    const response = await fetch(url, options);
+    const data = await response.json();
+    if(!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Solicitud no completada');
+    return data;
+  }
+  async function init(){
+    try {
+      const info = await api('/api/status');
+      status.textContent = info.ready ? 'Motor local disponible' : 'Configuración incompleta';
+      indicator.classList.toggle('ok', !!info.ready);
+      byId('description').textContent = info.provider + ' · ' + info.device;
+      button.disabled = !info.ready;
+      if(!info.ready) {
+        const absent = Object.entries(info.checks).filter(x=>!x[1]).map(x=>x[0]);
+        message.textContent = 'Faltan componentes: ' + absent.join(', ');
+        message.classList.add('error');
+      }
+      const list = await api('/api/voices');
+      list.forEach(item=>{
+        const option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = item.name;
+        voice.appendChild(option);
+      });
+      progress.textContent = list.length + ' voces de referencia locales';
+    } catch(error) {
+      status.textContent = 'Sin conexión local';
+      message.textContent = error.message;
+      message.classList.add('error');
+      progress.textContent = 'Verifica que el servidor esté abierto';
+    }
+  }
+  button.addEventListener('click', async ()=>{
+    const text = input.value.trim();
+    if(!text) { message.textContent='Escribe un texto antes de generar.'; return; }
+    button.disabled = true;
+    button.textContent = 'Generando…';
+    message.textContent='Ejecutando Qwen3-TTS en NVIDIA. Esta prueba puede incluir la carga del modelo.';
+    message.classList.remove('error');
+    progress.textContent='Procesando…';
+    result.classList.remove('visible');
+    const started = Date.now();
+    const ticker = setInterval(()=>{progress.textContent = 'Procesando… ' + Math.floor((Date.now()-started)/1000) + ' s';},1000);
+    try {
+      const data = await api('/api/generate',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({text,voice_id:voice.value||null})
+      });
+      const url = data.url + '?t=' + Date.now();
+      byId('player').src=url;
+      byId('download').href=data.url;
+      byId('download').download=data.filename;
+      byId('resultTitle').textContent='WAV generado correctamente';
+      result.classList.add('visible');
+      message.textContent='Generación completada. Revisa el audio y su fidelidad.';
+      byId('metric').textContent=data.elapsed_seconds.toFixed(2)+' s de proceso / '+data.duration_seconds.toFixed(2)+' s de audio. Factor audio/proceso: '+data.audio_per_compute+'×.';
+    } catch(error) {
+      message.textContent=error.message;
+      message.classList.add('error');
+    } finally {
+      clearInterval(ticker);
+      button.disabled=false;
+      button.textContent='Generar audio';
+      progress.textContent='Listo';
+    }
+  });
+  init();
+</script>
+</body>
+</html>
