@@ -39,7 +39,7 @@ if ($Download) {
 if (!$Clone) { return }
 if ((Read-Host 'Confirma que la voz es propia o tienes autorizacion? Escriba SI').Trim() -ne 'SI') { throw 'Cancelado' }
 Write-Host 'Formatos: WAV, MP3, M4A, AAC, FLAC, OGG, OPUS, WEBM, WMA y otros decodificables por FFmpeg.'
-Write-Host 'Referencia de 2 a 12 segundos. El original se conserva.'
+Write-Host 'Importacion de 2 a 60 segundos. Para clonar se selecciona un fragmento de 2 a 12 segundos. El original se conserva.'
 if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
     Write-Warning 'FFmpeg no disponible en PATH. Solo PCM16 compatible.'
 }
@@ -49,20 +49,52 @@ while ($true) {
         Write-Warning 'Referencia no encontrada. Intenta de nuevo.'
         continue
     }
-    & $python omnivoice_lab.py --models $models --reference $ref --inspect-reference --consent
-    if ($LASTEXITCODE -eq 0) { break }
+    $infoJson = & $python omnivoice_lab.py --models $models --reference $ref --inspect-reference --consent
+    if ($LASTEXITCODE -eq 0) {
+        $info = ($infoJson -join "`n") | ConvertFrom-Json
+        break
+    }
     Write-Warning 'Selecciona otro audio valido (Ctrl+C para cancelar).'
 }
-$transcript = Read-Host 'Transcripcion literal de la referencia'
-$text = Read-Host 'Texto corto a generar (misma frase que Android)'
-if ([string]::IsNullOrWhiteSpace($transcript) -or [string]::IsNullOrWhiteSpace($text)) { throw 'Textos vacios' }
 $run = Join-Path $private ('run-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $run | Out-Null
+Write-Host ("Duracion del audio original: {0:N2} s" -f $info.duration_seconds) -ForegroundColor Green
+$selected = $ref
+if ($info.needs_selection) {
+    while ($true) {
+        Write-Host 'Selecciona un fragmento con voz limpia y frases completas. Usa segundos, por ejemplo 5 o 5.5.'
+        $start = (Read-Host 'Inicio [Enter = 0]').Trim().Replace(',','.')
+        $length = (Read-Host 'Duracion del fragmento [Enter = 8]').Trim().Replace(',','.')
+        if (!$start) { $start = '0' }
+        if (!$length) { $length = '8' }
+        $candidate = Join-Path $run ('reference-' + [guid]::NewGuid().ToString('N') + '.wav')
+        & $python omnivoice_lab.py --models $models --reference $ref --prepare-reference --output $candidate --reference-start $start --reference-duration $length --consent
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning 'Fragmento invalido. Intenta de nuevo.'
+            continue
+        }
+        try {
+            $player = New-Object System.Media.SoundPlayer($candidate)
+            try { $player.PlaySync() } finally { $player.Dispose() }
+        } catch {
+            Write-Warning 'No se pudo reproducir automaticamente. Abre el fragmento en tu reproductor.'
+            Write-Host $candidate
+        }
+        if ((Read-Host 'Usar este fragmento? [S/N]').Trim() -eq 'S') {
+            $selected = $candidate
+            break
+        }
+        Remove-Item -LiteralPath $candidate -ErrorAction SilentlyContinue
+    }
+}
+$transcript = Read-Host 'Transcripcion literal SOLO del fragmento seleccionado (o audio completo si dura hasta 12 s)'
+$text = Read-Host 'Texto corto a generar (misma frase que Android)'
+if ([string]::IsNullOrWhiteSpace($transcript) -or [string]::IsNullOrWhiteSpace($text)) { throw 'Textos vacios' }
 $transcriptFile = Join-Path $run 'ref.txt'
 $textFile = Join-Path $run 'target.txt'
 $output = Join-Path $run 'clone.wav'
 Set-Content -LiteralPath $transcriptFile -Value $transcript -Encoding UTF8
 Set-Content -LiteralPath $textFile -Value $text -Encoding UTF8
-Run-Native -Exe $python -Arguments @('omnivoice_lab.py','--models',$models,'--device',$Device,'--reference',$ref,'--transcript',$transcriptFile,'--text',$textFile,'--output',$output,'--steps','8','--consent','--accept-research-license')
+Run-Native -Exe $python -Arguments @('omnivoice_lab.py','--models',$models,'--device',$Device,'--reference',$selected,'--transcript',$transcriptFile,'--text',$textFile,'--output',$output,'--steps','8','--consent','--accept-research-license')
 Write-Host "WAV local: $output"
 Start-Process -FilePath $output
