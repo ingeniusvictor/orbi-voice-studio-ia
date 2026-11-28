@@ -172,6 +172,8 @@ class Engine:
         full=re.sub(r"[ \t]+"," ",re.sub(r"[\r\n]+"," ",ref.strip()+" "+text.strip()))
         prompt=np.array(self.tok.encode(style,add_special_tokens=False).ids+self.tok.encode("<|text_start|>"+full+"<|text_end|>",add_special_tokens=False).ids,dtype=np.int64)
         pn=len(prompt); start=pn+ref_frames; seq=start+frames
+        print(f"Referencia completa: {ref_frames} frames; secuencia total: {seq}",flush=True)
+        if seq>2400: raise ValueError("Secuencia demasiado grande para el piloto (2400 tokens/frames). Pruebe una referencia menor; no se recorta automaticamente.")
         cm=np.arange(seq)>=pn; um=np.arange(seq)<frames
         ca=np.ones((seq,seq),dtype=bool)
         ua=np.eye(seq,dtype=bool); ua[:frames,:frames]=True
@@ -266,7 +268,7 @@ def main():
         p.error(str(exc))
     ref=a.transcript.read_text(encoding="utf-8-sig").strip()
     text=a.text.read_text(encoding="utf-8-sig").strip()
-    if not ref or not text or len(ref)>500 or len(text)>350: p.error("Textos vacios o demasiado largos")
+    if not ref or not text or len(ref)>2000 or len(text)>350: p.error("Textos vacios o demasiado largos")
     t=time.perf_counter()
     e=Engine(a.models,a.device)
     y,stats=e.clone(x,hz,ref,text,a.steps,a.seconds,a.speed,a.seed)
