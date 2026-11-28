@@ -10,7 +10,7 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
     if ($LASTEXITCODE -ne 0) { throw 'Could not create Python venv.' }
 }
 
-$check = & $python -c 'import fastapi, uvicorn'
+$check = & $python -c 'import fastapi, uvicorn, multipart'
 if ($LASTEXITCODE -ne 0) {
     Write-Host 'Installing ORBI dependencies in isolated venv...' -ForegroundColor Cyan
     & $python -m pip install -r requirements.txt
