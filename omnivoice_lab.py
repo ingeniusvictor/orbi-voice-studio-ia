@@ -11,6 +11,7 @@ import time
 import unicodedata
 import wave
 import numpy as np
+from reference_audio import read_reference, inspect_reference
 
 BASE = "https://huggingface.co/onnx-community/OmniVoice-Onnx/resolve/main/"
 BIDIR = "https://huggingface.co/prskid1000/OmniVoice-Onnx-bidirectional/resolve/main/"
@@ -56,14 +57,6 @@ def download(root):
         hashes[p] = h.hexdigest()
     (root/"local-sha256.json").write_text(json.dumps(hashes,indent=2),encoding="utf-8")
 
-def read_reference(path):
-    with wave.open(str(path),"rb") as f:
-        hz, channels, width = f.getframerate(),f.getnchannels(),f.getsampwidth()
-        duration = f.getnframes()/hz
-        if not 2 <= duration <= 12 or width != 2 or channels not in (1,2):
-            raise ValueError("Referencia: WAV PCM16, mono/estereo, 2-12 segundos.")
-        x = np.frombuffer(f.readframes(f.getnframes()),dtype="<i2").astype(np.float32)
-    return x.reshape(-1,channels).mean(axis=1)/32768.0,hz
 
 def resample(x,hz,target):
     if hz == target: return x.copy()
@@ -228,6 +221,7 @@ def main():
     p.add_argument("--check",action="store_true")
     p.add_argument("--device",choices=["cpu","cuda"],default="cpu")
     p.add_argument("--reference",type=Path)
+    p.add_argument("--inspect-reference",action="store_true",help="Validate local audio before requesting transcript")
     p.add_argument("--transcript",type=Path,help="Local UTF-8 file with exact reference transcript")
     p.add_argument("--text",type=Path,help="Local UTF-8 text file")
     p.add_argument("--output",type=Path)
@@ -245,11 +239,21 @@ def main():
         print(json.dumps({"missing":absent,"complete_by_size":not absent},indent=2))
         if absent: raise SystemExit(2)
         return
+    if a.inspect_reference:
+        if not a.reference or not a.consent: p.error("Requiere archivo de referencia autorizado")
+        try:
+            print(json.dumps(inspect_reference(a.reference),indent=2))
+        except (ValueError, OSError) as exc:
+            p.error(str(exc))
+        return
     if not a.accept_research_license or not a.consent or not all((a.reference,a.transcript,a.text,a.output)):
         p.error("Requiere licencia I+D, consentimiento y archivos locales de referencia, transcripcion, texto y salida")
     if a.output.exists() or a.output.suffix.lower()!=".wav": p.error("La salida debe ser un WAV nuevo")
     if not .5<=a.speed<=2 or (a.seconds is not None and not .8<=a.seconds<=8): p.error("Velocidad .5-2; duracion .8-8")
-    x,hz=read_reference(a.reference)
+    try:
+        x,hz=read_reference(a.reference)
+    except (ValueError, OSError) as exc:
+        p.error(str(exc))
     ref=a.transcript.read_text(encoding="utf-8-sig").strip()
     text=a.text.read_text(encoding="utf-8-sig").strip()
     if not ref or not text or len(ref)>500 or len(text)>350: p.error("Textos vacios o demasiado largos")
