@@ -18,10 +18,14 @@ $python=Join-Path $venv 'Scripts\python.exe'
 if (!(Test-Path $python)) {
     Run-Native -Exe 'py' -Arguments @('-3.11','-m','venv',$venv)
 }
-$runtime=if($Device -eq 'cuda'){'onnxruntime-gpu'}else{'onnxruntime'}
-& $python -c 'import onnxruntime, numpy, tokenizers'
-if ($LASTEXITCODE -ne 0) {
-    Run-Native -Exe $python -Arguments @('-m','pip','install','numpy','tokenizers',$runtime)
+if ($Device -eq 'cuda') {
+    Write-Host 'Preparando entorno CUDA independiente (no modifica CPU ni Qwen).' -ForegroundColor Cyan
+    Run-Native -Exe $python -Arguments @('-m','pip','install','numpy','tokenizers','onnxruntime-gpu[cuda,cudnn]')
+} else {
+    & $python -c 'import onnxruntime, numpy, tokenizers'
+    if ($LASTEXITCODE -ne 0) {
+        Run-Native -Exe $python -Arguments @('-m','pip','install','numpy','tokenizers','onnxruntime')
+    }
 }
 & $python -c 'import fastapi, uvicorn, multipart'
 if ($LASTEXITCODE -ne 0) {
@@ -30,7 +34,7 @@ if ($LASTEXITCODE -ne 0) {
 Run-Native -Exe $python -Arguments @('-m','unittest','discover','-s','tests','-p','test_omnivoice_*.py','-v')
 Run-Native -Exe $python -Arguments @('omnivoice_lab.py','--models',$models,'--check')
 if ($Device -eq 'cuda') {
-    Run-Native -Exe $python -Arguments @('-c','import onnxruntime as o; print(o.get_available_providers()); assert "CUDAExecutionProvider" in o.get_available_providers(), "CUDA no disponible"')
+    Run-Native -Exe $python -Arguments @('-c','import onnxruntime as o; o.preload_dlls(); print(o.__version__, o.get_available_providers()); assert "CUDAExecutionProvider" in o.get_available_providers(), "CUDA no disponible"')
 }
 $asrVenv=Join-Path $root '.venv-ov02-asr'
 $asrPython=Join-Path $asrVenv 'Scripts\python.exe'
