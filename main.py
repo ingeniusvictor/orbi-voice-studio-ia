@@ -48,7 +48,7 @@ CONTEXT = 2048
 MAX_FRAMES = 120
 LOCK = threading.Lock()
 
-app = FastAPI(title="ORBI Voice Studio IA", version="0.1.0-dev", docs_url=None, redoc_url=None)
+app = FastAPI(title="ORBI Voice Studio IA", version="0.2.0-dev", docs_url=None, redoc_url=None)
 
 
 class GenerateRequest(BaseModel):
@@ -118,7 +118,7 @@ def voice_ui_script() -> FileResponse:
 def status() -> dict:
     return {
         "app": "ORBI Voice Studio IA",
-        "version": "0.1.0-dev",
+        "version": "0.2.0-dev",
         "provider": "Qwen3-TTS GGUF / llama.cpp",
         "ready": source_ready(),
         "checks": {
