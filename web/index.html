@@ -38,6 +38,17 @@
     .error{color:#ffc1bd;background:#321c25;border-color:#743847}
     .timeline{margin-top:18px;border-top:1px solid #273b4d;padding-top:18px;color:#9bb4c7;font-size:13px}
     .timeline strong{color:#e5f4ff}.timeline p{line-height:1.7;margin:8px 0 0}
+    .clone-box{margin-top:22px;background:#0c1727;border:1px solid #284759;border-radius:14px;padding:16px}
+    .clone-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .clone-head strong{font-size:14px}.clone-head small{display:block;margin-top:5px}
+    .btn-subtle{background:#15344a;color:#8de0e0;border:1px solid #376478;border-radius:9px;padding:10px 13px;font-size:12px;font-weight:700;cursor:pointer}
+    .btn-subtle:hover{background:#1a485d}.btn-subtle:disabled{opacity:.5;cursor:not-allowed}
+    .clone-box input[type="text"],.clone-box input[type="file"]{width:100%;color:#eff7ff;background:#0b1320;border:1px solid #2b4055;border-radius:9px;padding:12px;font:inherit;font-size:13px}
+    .clone-box input[type="file"]{padding:10px}.clone-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+    .clone-row audio{width:100%;margin-top:10px}.clone-tips{color:#87a8be;font-size:12px;line-height:1.6;margin-top:10px}
+    .consent{display:flex;gap:10px;align-items:flex-start;color:#bdcfde;font-weight:400;font-size:12px;line-height:1.5}
+    .consent input{margin-top:3px;accent-color:#34c5bf;flex-shrink:0}
+    .voice-bottom{display:flex;align-items:center;justify-content:flex-end;margin-top:10px}
     footer{margin-top:30px;color:#617f95;font-size:11px;display:flex;justify-content:space-between}
     @media(max-width:900px){.layout{grid-template-columns:1fr}.heading{align-items:start;flex-direction:column}}
     @media(max-width:560px){header{padding:0 16px}.tag{display:none}.controls{grid-template-columns:1fr}main{margin-top:22px}.panel{padding:20px}.chips{grid-template-columns:1fr 1fr}.row{flex-wrap:wrap}}
@@ -62,6 +73,30 @@
         <div><label for="voice">Voz de referencia (opcional)</label><select id="voice"><option value="">Voz predeterminada</option></select></div>
         <div><label for="gpu">Perfil de ejecución</label><select id="gpu" disabled><option>ASUS · NVIDIA Vulkan0 · 2048 tokens</option></select></div>
       </div>
+      <div class="voice-bottom"><button id="deleteVoice" class="btn-subtle" hidden type="button">Eliminar voz seleccionada de ORBI</button></div>
+      <section class="clone-box" aria-label="Crear nueva voz">
+        <div class="clone-head"><div><strong>Biblioteca de voces</strong><small>Graba o sube una muestra para crear otra voz.</small></div>
+          <button class="btn-subtle" id="toggleClone" type="button">+ Crear otra voz</button>
+        </div>
+        <div id="cloneFields" hidden>
+          <label for="newVoiceName">Nombre de la voz</label>
+          <input id="newVoiceName" type="text" maxlength="80" placeholder="Ejemplo: Voz de mi esposa" autocomplete="off">
+          <label>1. Grabar una muestra de 5 a 15 segundos</label>
+          <div class="clone-row">
+            <button type="button" id="recordVoice" class="btn-subtle">🎙 Grabar desde micrófono</button>
+            <button type="button" id="stopVoice" class="btn-subtle" disabled>Detener grabación</button>
+          </div>
+          <label for="newVoiceFile">O subir un audio existente</label>
+          <input id="newVoiceFile" type="file" accept=".wav,.mp3,.m4a,.ogg,.webm,.flac,audio/*">
+          <p class="clone-tips">Usa una voz clara, sin música ni otras personas hablando. El audio se guardará únicamente en la ASUS. Máximo 20 MB; duración admitida 5 a 18 segundos.</p>
+          <audio id="voicePreview" controls hidden></audio>
+          <label class="consent"><input id="voiceConsent" type="checkbox"><span>Confirmo que la persona cuya voz aparece en la muestra autorizó expresamente su uso para síntesis de voz.</span></label>
+          <div class="clone-row">
+            <button type="button" id="saveVoice" class="button">Guardar nueva voz</button>
+            <span id="voiceInfo" class="hint" role="status">La muestra no se enviará a servicios externos.</span>
+          </div>
+        </div>
+      </section>
       <div class="row"><button id="generate" class="button" disabled>Generar audio</button><div class="hint" id="progress">Comprobando configuración…</div></div>
       <div class="notice" id="message">La voz de referencia se lee desde el laboratorio local y no se envía a la nube.</div>
       <div id="result" class="result"><div class="overline">RESULTADO</div><h3 id="resultTitle" style="margin:12px 0 0">Audio generado</h3><audio id="player" controls preload="metadata"></audio><div><a id="download" href="#" download>Descargar archivo WAV</a></div></div>
@@ -110,14 +145,7 @@
         message.textContent = 'Faltan componentes: ' + absent.join(', ');
         message.classList.add('error');
       }
-      const list = await api('/api/voices');
-      list.forEach(item=>{
-        const option = document.createElement('option');
-        option.value = item.id;
-        option.textContent = item.name;
-        voice.appendChild(option);
-      });
-      progress.textContent = list.length + ' voces de referencia locales';
+      progress.textContent = 'Listo para generar audio';
     } catch(error) {
       status.textContent = 'Sin conexión local';
       message.textContent = error.message;
@@ -161,5 +189,6 @@
   });
   init();
 </script>
+<script src="/assets/voice-ui.js" defer></script>
 </body>
 </html>
