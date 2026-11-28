@@ -61,7 +61,7 @@ class AudioImportTests(unittest.TestCase):
         p=self.make_wav().rename(self.root/"audio.mp3")
         self.assertEqual(inspect_reference(p)["duration_seconds"],3)
     def test_short_and_long_rejected(self):
-        for seconds in (1,13):
+        for seconds in (1,61):
             with self.assertRaises(ValueError):
                 read_reference(self.make_wav(seconds))
     @unittest.skipUnless(shutil.which("ffmpeg"),"FFmpeg no disponible")
@@ -76,10 +76,10 @@ class AudioImportTests(unittest.TestCase):
                 self.assertEqual(target.read_bytes(),before)
     @unittest.skipUnless(shutil.which("ffmpeg"),"FFmpeg no disponible")
     def test_compressed_long_rejected(self):
-        source=self.make_wav(13)
+        source=self.make_wav(61)
         p=self.root/"long.flac"
         subprocess.run([shutil.which("ffmpeg"),"-hide_banner","-loglevel","error","-i",str(source),str(p)],check=True,capture_output=True)
-        with self.assertRaisesRegex(ValueError,"2-12"):
+        with self.assertRaisesRegex(ValueError,"2-60"):
             read_reference(p)
     @unittest.skipUnless(shutil.which("ffmpeg"),"FFmpeg no disponible")
     def test_invalid_audio(self):
@@ -93,7 +93,10 @@ class AudioImportTests(unittest.TestCase):
             source=self.make_wav(seconds)
             info=inspect_reference(source)
             self.assertEqual(info["duration_seconds"],seconds)
-            self.assertTrue(info["needs_selection"])
+            self.assertFalse(info["needs_selection"])
+            self.assertTrue(info["experimental_long_reference"])
+            samples,hz=read_reference(source)
+            self.assertEqual(len(samples)/hz,seconds)
             before=source.read_bytes()
             out=self.root/f"selected-{seconds}.wav"
             info=prepare_reference(source,out,5.5,8)
@@ -117,9 +120,22 @@ class AudioImportTests(unittest.TestCase):
         subprocess.run([shutil.which("ffmpeg"),"-hide_banner","-loglevel","error","-i",str(source),"-c:a","libvorbis",str(ogg)],check=True,capture_output=True)
         info=inspect_reference(ogg)
         self.assertAlmostEqual(info["duration_seconds"],36,delta=.1)
-        self.assertTrue(info["needs_selection"])
+        self.assertFalse(info["needs_selection"])
+        self.assertTrue(info["experimental_long_reference"])
+        self.assertAlmostEqual(len(read_reference(ogg)[0])/24000,36,delta=.1)
         out=self.root/"selected.wav"
         prepare_reference(ogg,out,10,8)
         self.assertEqual(inspect_reference(out)["duration_seconds"],8)
+
+    def test_asr_full_reference(self):
+        from types import SimpleNamespace
+        from reference_asr import transcribe_reference
+        source=self.make_wav(36)
+        class FakeModel:
+            def transcribe(self,audio,**kwargs):
+                assert len(audio)==36*16000
+                assert kwargs["language"]=="es"
+                return iter([SimpleNamespace(text=" Hola"),SimpleNamespace(text=" mundo ")]),None
+        self.assertEqual(transcribe_reference(source,FakeModel()),"Hola mundo")
 
 if __name__=="__main__": unittest.main()
