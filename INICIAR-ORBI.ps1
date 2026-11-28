@@ -1,16 +1,24 @@
-# ORBI Voice Studio IA — lanzamiento aislado Windows (Python 3.12)
-$ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
+# ORBI Voice Studio IA - launcher Windows PowerShell 5.1 (ASCII-only)
+# Keep ASCII text: Windows PowerShell 5.1 may misread UTF-8 without BOM.
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $PSScriptRoot
 
-if (-not (Test-Path ".\.venv\Scripts\python.exe")) {
-    Write-Host "Creando entorno virtual local..." -ForegroundColor Cyan
+$python = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
+if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+    Write-Host 'Creating isolated Python 3.12 environment...' -ForegroundColor Cyan
     py -3.12 -m venv .venv
-    if ($LASTEXITCODE -ne 0) { throw "No se pudo crear .venv." }
-    & ".\.venv\Scripts\python.exe" -m pip install -r requirements.txt
-    if ($LASTEXITCODE -ne 0) { throw "No se pudieron instalar dependencias." }
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create Python venv.' }
 }
 
-Write-Host "ORBI Voice Studio IA — http://127.0.0.1:8091" -ForegroundColor Green
-Write-Host "Contexto GPU ASUS: 2048; dispositivo: Vulkan0"
-Write-Host "Para detener: Ctrl+C"
-& ".\.venv\Scripts\python.exe" -m uvicorn main:app --host 127.0.0.1 --port 8091
+$check = & $python -c 'import fastapi, uvicorn'
+if ($LASTEXITCODE -ne 0) {
+    Write-Host 'Installing ORBI dependencies in isolated venv...' -ForegroundColor Cyan
+    & $python -m pip install -r requirements.txt
+    if ($LASTEXITCODE -ne 0) { throw 'Could not install Python dependencies.' }
+}
+
+Write-Host 'ORBI Voice Studio IA - http://127.0.0.1:8091' -ForegroundColor Green
+Write-Host 'ASUS GPU profile: Vulkan0, 2048 context tokens'
+Write-Host 'Stop with Ctrl+C'
+& $python -m uvicorn main:app --host 127.0.0.1 --port 8091
+if ($LASTEXITCODE -ne 0) { throw 'ORBI backend finished with an error.' }
