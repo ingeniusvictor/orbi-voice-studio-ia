@@ -109,6 +109,11 @@ def home() -> FileResponse:
     return FileResponse(ROOT / "web" / "index.html", media_type="text/html")
 
 
+@app.get("/assets/voice-ui.js")
+def voice_ui_script() -> FileResponse:
+    return FileResponse(ROOT / "web" / "voice-ui.js", media_type="application/javascript")
+
+
 @app.get("/api/status")
 def status() -> dict:
     return {
@@ -171,7 +176,7 @@ async def add_voice(
                 [
                     "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
                     "-y", "-i", str(original),
-                    "-vn", "-ac", "1", "-ar", "24000",
+                    "-vn", "-t", "19", "-ac", "1", "-ar", "24000",
                     "-acodec", "pcm_s16le", str(dest),
                 ],
                 capture_output=True, text=True, errors="replace", timeout=45,
