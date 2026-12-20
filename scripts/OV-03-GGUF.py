@@ -104,7 +104,7 @@ def model_metadata():
         raise RuntimeError("Revision de modelos no verificada")
     return {x["rfilename"]: x for x in info.get("siblings", [])}
 
-def weights(quant, metadata):
+def weights(quant, metadata, offline=False):
     paths = []
     for role in ("base", "tokenizer"):
         name = "omnivoice-" + role + "-" + quant + ".gguf"
@@ -115,6 +115,8 @@ def weights(quant, metadata):
         if not expected or not isinstance(size, int) or size <= 0:
             raise RuntimeError("Faltan metadatos SHA256 del modelo " + name)
         dest = ROOT / "models" / REV / name
+        if offline and not (dest.is_file() and dest.stat().st_size == size and sha(dest) == expected.lower()):
+            raise RuntimeError("Peso local ausente o no verificado: " + name)
         paths.append(fetch("https://huggingface.co/" + REPO + "/resolve/" + REV + "/" + name, dest, expected, size))
     return paths
 
@@ -139,7 +141,7 @@ def sample_gpu():
 def benchmark(exe, base, codec, ref, transcript, text, quant, directory, run):
     output = directory / ("%s_%d.wav" % (quant, run))
     args = [str(exe), "--model", str(base), "--codec", str(codec), "-o", str(output),
-            "--lang", "Spanish", "--steps", "32", "--seed", str(42 + run),
+            "--lang", "Spanish", "--steps", "32", "--seed", str(41 + run),
             "--ref-wav", str(ref), "--ref-text", str(transcript)]
     env = os.environ.copy()
     env.pop("GGML_BACKEND", None)  # native auto: verify actual adapter in log, no assumed GPU
@@ -184,7 +186,7 @@ def benchmark(exe, base, codec, ref, transcript, text, quant, directory, run):
         except (wave.Error, OSError, EOFError):
             status = "invalid_wav"
     peak = max((s[2] for s in samples), default=None)
-    return dict(quant=quant, run=run, seed=42+run, steps=32, status=status,
+    return dict(quant=quant, run=run, seed=41+run, steps=32, status=status,
                 elapsed_seconds=round(elapsed,3), audio=info,
                 rtf=round(elapsed/info["seconds"],3) if status=="ok" and info else None,
                 baseline_MiB=baseline[1] if baseline else None, peak_total_MiB=peak,
@@ -199,13 +201,27 @@ def self_test():
             w.writeframes(b"\x00\x00"*24000)
         assert wav_info(p)==dict(seconds=1.0,sample_rate=24000,channels=1,bits=16)
         assert len(sha(p))==64
-    print("Self-test OK (WAV/SHA256). No inference tested.")
+        d = Path(d)
+        exe = d / RUNTIME
+        dll = d / "ggml-vulkan.dll"
+        exe.write_bytes(b"test exe"); dll.write_bytes(b"test library")
+        (d / "checksums.sha256").write_text(sha(exe)+"  "+exe.name+"\n"+sha(dll)+"  "+dll.name+"\n")
+        assert verify_runtime(d) == exe
+        dll.write_bytes(b"changed")
+        try:
+            verify_runtime(d)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("modified runtime accepted")
+    print("Self-test OK (WAV/SHA256/runtime tamper check). No inference tested.")
 
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--bin-dir", type=Path)
     parser.add_argument("--both", action="store_true", help="also download/test Q4_K_M")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--offline", action="store_true", help="only cached verified weights; no downloads")
     args=parser.parse_args()
     if args.self_test:
         self_test()
@@ -216,6 +232,8 @@ def main():
     print("ORBI OV-03 | GGUF local | no cambia ORBI ni Android")
     directory=args.bin_dir or find_runtime()
     if not directory:
+        if args.offline:
+            raise RuntimeError("Runtime no encontrado; modo offline no descarga.")
         if input("Runtime no encontrado. Descargar instalador oficial? Escribe SI: ").strip().upper()=="SI":
             installer()
         print("Tras instalar, vuelve a ejecutar. Si no se detecta usa --bin-dir con resources/bin.")
@@ -223,7 +241,8 @@ def main():
     exe=verify_runtime(directory)
     print("Runtime y bibliotecas GGML verificados:", exe)
     print("Solo I+D/no comercial. Lee los terminos de pesos y codec:", LICENSE_URL)
-    webbrowser.open(LICENSE_URL)
+    if not args.offline:
+        webbrowser.open(LICENSE_URL)
     if input("Aceptas los terminos aplicables y tienes autorizacion de la voz? Escribe ACEPTO: ").strip()!="ACEPTO":
         return
     try:
@@ -245,18 +264,24 @@ def main():
         raise RuntimeError("Falta transcripcion")
     text=input("Texto a generar [Enter = frase de prueba]: ").strip() or TEXT
     print("Cierra otros motores GPU (ORBI/VoiceStudio) para medir sin interferencias.")
-    if input("Listo para descargar pesos y ejecutar localmente? SI: ").strip().upper()!="SI":
+    if input("Listo para preparar pesos y ejecutar localmente? SI: ").strip().upper()!="SI":
         return
     out=ROOT/"results"/time.strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=False)
     private=out/"reference_PRIVATE.txt"
     private.write_text(transcript, encoding="utf-8")
     (out/"target_PRIVATE.txt").write_text(text, encoding="utf-8")
-    metadata=model_metadata()
+    cache = ROOT / "models" / REV / "metadata.json"
+    if args.offline:
+        metadata = json.loads(cache.read_text(encoding="utf-8"))
+    else:
+        metadata = model_metadata()
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(metadata), encoding="utf-8")
     report=dict(schema=1, release=RELEASE, model_revision=REV, runtime_sha256=sha(exe),
-                reference=info, reference_sha256=sha(ref), results=[])
+                reference=info, reference_sha256=sha(ref), offline_requested=args.offline, results=[])
     for quant in (["Q8_0","Q4_K_M"] if args.both else ["Q8_0"]):
-        base,codec=weights(quant, metadata)
+        base,codec=weights(quant, metadata, args.offline)
         for run in (1,2):
             result=benchmark(exe,base,codec,ref,private,text,quant,out,run)
             result["base_sha256"]=sha(base); result["codec_sha256"]=sha(codec)
