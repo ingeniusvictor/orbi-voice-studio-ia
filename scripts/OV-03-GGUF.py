@@ -206,7 +206,7 @@ def self_test():
         dll = d / "ggml-vulkan.dll"
         exe.write_bytes(b"test exe"); dll.write_bytes(b"test library")
         (d / "checksums.sha256").write_text(sha(exe)+"  "+exe.name+"\n"+sha(dll)+"  "+dll.name+"\n")
-        assert verify_runtime(d) == exe
+        assert verify_runtime(d) == exe.resolve()
         dll.write_bytes(b"changed")
         try:
             verify_runtime(d)
