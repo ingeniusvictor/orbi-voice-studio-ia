@@ -16,3 +16,7 @@ jobs:
           python-version: '3.11'
       - run: python -m py_compile scripts/OV-03-GGUF.py
       - run: python scripts/OV-03-GGUF.py --self-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ORBI-OV03-lab
+          path: scripts/OV-03-GGUF.py
