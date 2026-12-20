@@ -278,7 +278,7 @@ def main():
         metadata = model_metadata()
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(json.dumps(metadata), encoding="utf-8")
-    report=dict(schema=1, release=RELEASE, model_revision=REV, runtime_sha256=sha(exe),
+    report=dict(schema=1, target_release=RELEASE, installed_release_not_verified=True, model_revision=REV, runtime_sha256=sha(exe),
                 reference=info, reference_sha256=sha(ref), offline_requested=args.offline, results=[])
     for quant in (["Q8_0","Q4_K_M"] if args.both else ["Q8_0"]):
         base,codec=weights(quant, metadata, args.offline)
