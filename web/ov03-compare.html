@@ -6,7 +6,7 @@
 </style></head><body><main>
 <small>ORBI / VOICE STUDIO · OV-03</small><h1>Comparador de fidelidad vocal</h1><p>Escucha y puntúa las muestras en orden aleatorio, sin mostrar el motor hasta terminar. Todo ocurre en este navegador; no se envían archivos.</p>
 <section id="setup"><h2>Preparar evaluación</h2><p id="loaded">Puedes añadir audios WAV generados con el mismo texto.</p>
-<label>Referencia original autorizada (WAV, opcional)<input type="file" id="reference" accept=".wav,audio/wav"></label>
+<label>Referencia original autorizada (WAV)<input type="file" id="reference" accept=".wav,audio/wav"></label>
 <label>ORBI Android · WAV generado<input type="file" id="android" accept=".wav,audio/wav" multiple></label>
 <label>ORBI Windows ONNX CUDA · WAV generado<input type="file" id="cuda" accept=".wav,audio/wav" multiple></label>
 <label>ORBI Windows ONNX CPU · WAV generado (opcional)<input type="file" id="cpu" accept=".wav,audio/wav" multiple></label>
@@ -17,6 +17,7 @@
 <section id="listen" hidden><h2>Evaluación sin etiquetas</h2><p>Escucha cada muestra a velocidad 1×. Puntúa de 1 (muy deficiente) a 5 (excelente). No alteres el volumen entre muestras.</p><div id="refPlayer"></div><div id="candidates"></div><button id="finish">Finalizar y revelar motores</button><p id="error" role="status"></p></section>
 <section id="result" hidden><h2>Resultados</h2><div id="scores"></div><p>El promedio es descriptivo y da el mismo peso a las cuatro dimensiones. No demuestra identidad vocal ni superioridad estadística. Repite con más frases y voces autorizadas.</p><button id="download">Guardar informe A/B JSON</button> <button class="secondary" id="restart">Nueva evaluación</button></section>
 <script id="preloaded" type="application/json">[]</script>
+<script id="preloaded-reference" type="application/json">null</script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -30,22 +31,25 @@ function player(src){const a=node("audio");a.controls=true;a.preload="metadata";
 function cleanup(){document.querySelectorAll("audio").forEach(a=>{a.pause();a.removeAttribute("src");a.load()});urls.forEach(u=>URL.revokeObjectURL(u));urls=[]}
 function readPreloaded(){try{return JSON.parse($("preloaded").textContent).filter(x=>["q8","q4"].includes(x.engine)&&typeof x.wav==="string"&&/^data:audio\/wav;base64,[A-Za-z0-9+/=]+$/.test(x.wav))}catch(e){return []}}
 const preloaded=readPreloaded();
+let preRef=null;try{const value=JSON.parse($("preloaded-reference").textContent);if(typeof value==="string"&&/^data:audio\/wav;base64,[A-Za-z0-9+/=]+$/.test(value))preRef=value}catch(e){}
+if(preRef){$("reference").parentElement.firstChild.textContent="Referencia original precargada (puedes reemplazarla)";}
 $("loaded").textContent=preloaded.length?preloaded.length+" muestras GGUF precargadas por el laboratorio. Añade las de Android/ONNX para comparar.":"Añade los WAV de al menos dos motores.";
 $("start").onclick=()=>{
   $("status").textContent="";
   if(!$("same").checked){$("status").textContent="Confirma las condiciones y autorización.";return}
+  if(!$("reference").files[0]&&!preRef){$("status").textContent="Selecciona la referencia original para puntuar identidad vocal.";return}
   const candidates=preloaded.map(x=>({engine:x.engine,src:x.wav}));
   for(const engine of Object.keys(labels)){for(const f of $(engine).files){if(!/\.wav$/i.test(f.name)||f.size>32*1024*1024){$("status").textContent="Usa archivos WAV de hasta 32 MiB cada uno.";cleanup();return}candidates.push({engine,src:fileURL(f)})}}
   if(candidates.length<2||new Set(candidates.map(x=>x.engine)).size<2||candidates.length>20){$("status").textContent="Selecciona de 2 a 20 muestras de al menos dos motores.";cleanup();return}
   samples=shuffle(candidates).map((s,i)=>({...s,id:"M"+String(i+1).padStart(2,"0")}));
   $("setup").hidden=true;$("listen").hidden=false;$("refPlayer").replaceChildren();$("candidates").replaceChildren();
-  const ref=$("reference").files[0];if(ref){$("refPlayer").append(node("h3","Referencia original"),player(fileURL(ref)))}
+  const ref=$("reference").files[0];if(ref||preRef){$("refPlayer").append(node("h3","Referencia original"),player(ref?fileURL(ref):preRef))}
   for(const s of samples){const field=node("fieldset");field.append(node("legend","Muestra "+s.id),player(s.src));for(const [key,title] of dimensions){const label=node("label",title),select=node("select");select.id=s.id+"_"+key;select.setAttribute("aria-label",s.id+" "+title);const blank=node("option","Sin puntuar");blank.value="";select.append(blank);for(let v=1;v<=5;v++){const option=node("option",String(v));option.value=String(v);select.append(option)}label.append(select);field.append(label)}$("candidates").append(field)}
 };
 $("finish").onclick=()=>{
   const results=[];
   for(const s of samples){const scores={};for(const [key] of dimensions){const value=Number($(s.id+"_"+key).value);if(value<1||value>5){$("error").textContent="Faltan puntuaciones. Completa las cuatro dimensiones de cada muestra.";return}scores[key]=value}results.push({id:s.id,engine:labels[s.engine],scores,mean:Object.values(scores).reduce((a,b)=>a+b,0)/dimensions.length})}
-  report={schema:1,kind:"OV03-listening",same_conditions_attested:true,reference_listened_available:!!$("reference").files[0],results};
+  report={schema:1,kind:"OV03-listening",same_conditions_attested:true,reference_available:!!($("reference").files[0]||preRef),results};
   $("listen").hidden=true;$("result").hidden=false;document.querySelectorAll("audio").forEach(a=>a.pause());$("scores").replaceChildren();
   const groups=new Map();for(const r of results){const list=groups.get(r.engine)||[];list.push(r.mean);groups.set(r.engine,list);$("scores").append(node("p",r.id+" — "+r.engine+" · "+r.mean.toFixed(2)+" / 5"))}
   $("scores").append(node("h3","Promedio por motor"));for(const [engine,values] of groups){$("scores").append(node("p",engine+": "+(values.reduce((a,b)=>a+b,0)/values.length).toFixed(2)+" / 5 · n="+values.length))}
