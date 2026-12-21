@@ -193,6 +193,46 @@ def benchmark(exe, base, codec, ref, transcript, text, quant, directory, run):
                 peak_delta_MiB=peak-baseline[1] if peak is not None and baseline else None,
                 samples=len(samples), gpu_evidence="manual_log_review_required")
 
+
+def create_comparator(template, destination, reference, directory, results):
+    import base64
+    def encode_wav(path):
+        if path.stat().st_size > 32 * 1024 * 1024:
+            raise RuntimeError("WAV supera el limite del comparador")
+        wav_info(path)
+        return "data:audio/wav;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    samples = []
+    for result in results:
+        if result["status"] != "ok":
+            continue
+        quant = result["quant"]
+        role = {"Q8_0": "q8", "Q4_K_M": "q4"}[quant]
+        path = directory / ("%s_%d.wav" % (quant, result["run"]))
+        samples.append({"engine":role, "wav":encode_wav(path)})
+    if not samples:
+        return False
+    html = template.read_text(encoding="utf-8")
+    a = '<script id="preloaded" type="application/json">[]</script>'
+    b = '<script id="preloaded-reference" type="application/json">null</script>'
+    if html.count(a)!=1 or html.count(b)!=1:
+        raise RuntimeError("Plantilla del comparador incompatible")
+    html = html.replace(a, a.replace("[]",json.dumps(samples,separators=(",",":"))))
+    html = html.replace(b, b.replace("null",json.dumps(encode_wav(reference))))
+    destination.write_text(html,encoding="utf-8")
+    return True
+
+def open_comparator(directory, reference, results):
+    candidates = [Path(__file__).with_name("ov03-compare.html"),
+                  Path(__file__).resolve().parent.parent / "web" / "ov03-compare.html"]
+    template = next((p for p in candidates if p.is_file()),None)
+    if template is None:
+        print("Comparador no instalado; resultados WAV/JSON conservados.")
+        return
+    output = directory / "ORBI_OV03_COMPARADOR_PRIVATE.html"
+    if create_comparator(template,output,reference,directory,results):
+        print("Comparador listo; HTML privado incluye audio. Comparte solo los JSON.")
+        webbrowser.open(output.resolve().as_uri())
+
 def self_test():
     with tempfile.TemporaryDirectory() as d:
         p = Path(d)/"test.wav"
@@ -214,7 +254,14 @@ def self_test():
             pass
         else:
             raise AssertionError("modified runtime accepted")
-    print("Self-test OK (WAV/SHA256/runtime tamper check). No inference tested.")
+        template=d/"compare.html"
+        template.write_text('<script id="preloaded" type="application/json">[]</script><script id="preloaded-reference" type="application/json">null</script>',encoding="utf-8")
+        shutil.copyfile(p,d/"Q8_0_1.wav")
+        dest=d/"private.html"
+        assert create_comparator(template,dest,p,d,[{"status":"ok","quant":"Q8_0","run":1}])
+        html=dest.read_text(encoding="utf-8")
+        assert html.count("data:audio/wav;base64,")==2 and '"engine":"q8"' in html
+    print("Self-test OK (WAV/SHA256/runtime tamper check/comparator). No inference tested.")
 
 def main():
     parser=argparse.ArgumentParser()
@@ -293,6 +340,10 @@ def main():
     print("Resultados locales:",out)
     print("Comparte solo ORBI_OV03_RESULTADO.json; logs y WAV son privados.")
     os.startfile(str(out))
+    try:
+        open_comparator(out,ref,report["results"])
+    except (OSError,ValueError,RuntimeError,wave.Error) as e:
+        print("No se pudo abrir comparador; WAV/JSON conservados:",e)
 
 if __name__=="__main__":
     main()
